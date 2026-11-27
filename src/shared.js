@@ -13,8 +13,7 @@ const RADUU_DEFAULTS = {
   accent: "#ED324F", black: "#000000", dark: "#595959", mid: "#808080",
   gray: "#BFBFBF", light: "#D9D9D9", pale: "#F2F2F2",
   formatting: "UseDestinationTheme", // how library slides are inserted
-  model: "claude-sonnet-5-5",
-  apiKey: ""
+  model: "claude-sonnet-5-5"
 };
 
 const RADUU_NAMES = {
@@ -34,7 +33,9 @@ function raduuConfig() {
 }
 
 function raduuSaveConfig(cfg) {
-  try { localStorage.setItem("raduu.config", JSON.stringify(cfg)); return true; } catch (e) { return false; }
+  const clean = Object.assign({}, cfg);
+  delete clean.apiKey;                       // the key only ever lives in the encrypted vault
+  try { localStorage.setItem("raduu.config", JSON.stringify(clean)); return true; } catch (e) { return false; }
 }
 
 function raduuSupports(version) {
@@ -170,6 +171,136 @@ async function raduuInsertSpace(layout) {
   });
 }
 
+/* ---------- small elements on the current slide (ptc.py callout / marker / dots) ---------- */
+
+async function raduuAccent(ctx, slide) {
+  const c = raduuConfig();
+  if (!raduuSupports("1.10") || !slide) return c.accent;
+  try {
+    const r = slide.themeColorScheme.getThemeColor("Accent1");
+    await ctx.sync();
+    const v = String(r.value || "").replace(/^#?/, "#");
+    return /^#[0-9a-f]{6}$/i.test(v) ? v.toUpperCase() : c.accent;
+  } catch (e) { return c.accent; }
+}
+
+/* Callout box as in decks #022/#027/#034: no fill, thin dashed outline (red = main point, grey = side note). */
+async function raduuInsertCallout(kind) {
+  return PowerPoint.run(async (ctx) => {
+    const slide = await raduuSelectedSlide(ctx);
+    const c = raduuConfig();
+    const accent = await raduuAccent(ctx, slide);
+    const red = kind !== "method";
+    const raw = red ? "**Ideea principală:** ==00,0%== față de anul de bază, cu valoarea absolută."
+                    : "Notă de metodă: ce trebuie să știe cititorul despre serie.";
+    const p = raduuParseMarkup(raw, Object.assign({}, c, { accent: accent })) || { text: raw, spans: [] };
+    const s = rText(slide, p.text, { left: c.CH_R - 262, top: c.T + 12, width: 250, height: 44 },
+      { size: 11, color: c.black, inset: 7.2, name: red ? "Caseta explicativa" : "Caseta explicativa (metoda)" }, c);
+    s.textFrame.topMargin = 3.6; s.textFrame.bottomMargin = 3.6;
+    s.textFrame.autoSizeSetting = "AutoSizeShapeToFitText";
+    s.lineFormat.visible = true;
+    s.lineFormat.color = red ? accent : c.mid;
+    s.lineFormat.weight = 0.75;
+    s.lineFormat.dashStyle = "Dash";
+    await ctx.sync();
+    rSpans(s, p.spans);
+    await ctx.sync();
+  });
+}
+
+/* Turning-point marker: vertical dashed dark line + small grey label to its right. */
+async function raduuInsertMarker() {
+  return PowerPoint.run(async (ctx) => {
+    const slide = await raduuSelectedSlide(ctx);
+    const c = raduuConfig();
+    const x = Math.round(c.L + (c.CH_R - c.L) * 0.55);
+    const ln = slide.shapes.addLine("Straight", { left: x, top: c.T + 16, width: 0, height: c.B - c.T - 40 });
+    ln.lineFormat.color = c.dark; ln.lineFormat.weight = 1; ln.lineFormat.dashStyle = "Dash";
+    ln.name = "Marcaj - linie";
+    rText(slide, "Anul: decizia și efectul ei", { left: x + 4.7, top: c.T + 16, width: 185, height: 33 },
+      { size: 11, color: c.dark, name: "Marcaj - eticheta" }, c);
+    await ctx.sync();
+  });
+}
+
+/* Traffic-light legend: green / orange / red dots with labels (the {pos} {neu} {neg} cells). */
+async function raduuInsertDots() {
+  return PowerPoint.run(async (ctx) => {
+    const slide = await raduuSelectedSlide(ctx);
+    const c = raduuConfig();
+    const items = [["#3E9B5B", "în creștere"], ["#FFA630", "stagnare"], ["#ED324F", "în scădere"]];
+    let x = c.L;
+    const y = c.B - 22;
+    items.forEach(([col, label]) => {
+      const d = slide.shapes.addGeometricShape("Ellipse", { left: x, top: y + 3, width: 10, height: 10 });
+      d.fill.setSolidColor(col); d.lineFormat.visible = false; d.name = "Bulina " + label;
+      rText(slide, label, { left: x + 14, top: y, width: 90, height: 16 }, { size: 11, color: c.black, name: "Bulina - eticheta" }, c);
+      x += 120;
+    });
+    await ctx.sync();
+  });
+}
+
+/* Renumber the think-cell spaces Viz 1..n in slide order (top-left first on each slide). */
+async function raduuRenumberViz() {
+  return PowerPoint.run(async (ctx) => {
+    const slides = ctx.presentation.slides;
+    slides.load("items");
+    await ctx.sync();
+    slides.items.forEach((s) => s.shapes.load("items/name,items/left,items/top,items/type"));
+    await ctx.sync();
+    let n = 0;
+    const touched = [];
+    slides.items.forEach((s) => {
+      s.shapes.items.filter((sh) => /^Spatiu think-cell Viz /.test(sh.name || ""))
+        .sort((a, b) => (a.left - b.left) || (a.top - b.top))
+        .forEach((sh) => { n++; sh.name = RADUU_NAMES.chartPrefix + " " + n + " (de sters)"; sh.textFrame.textRange.load("text"); touched.push([sh, n]); });
+    });
+    await ctx.sync();
+    touched.forEach(([sh, k]) => {
+      const t = sh.textFrame.textRange.text || "";
+      if (!/^think-cell: Viz\. \S+/.test(t)) return;
+      const end = t.search(/[\r\n\v]/);
+      sh.textFrame.textRange.getSubstring(0, end < 0 ? t.length : end).text = "think-cell: Viz. " + k;
+    });
+    await ctx.sync();
+    return n;
+  });
+}
+
+/* Working boxes left in the deck: writing directions, and optionally empty think-cell spaces. */
+async function raduuFindWorkBoxes(includeSpaces) {
+  const slides = await raduuReadSlides(false);
+  const out = [];
+  slides.forEach((sl) => sl.shapes.forEach((sh) => {
+    if (sh.name === RADUU_NAMES.direction || (includeSpaces && /^Spatiu think-cell Viz /.test(sh.name)))
+      out.push({ slideId: sl.id, slideIndex: sl.index, shapeId: sh.id, name: sh.name });
+  }));
+  return out;
+}
+
+async function raduuDeleteShapes(list) {
+  return PowerPoint.run(async (ctx) => {
+    list.forEach((x) => ctx.presentation.slides.getItem(x.slideId).shapes.getItem(x.shapeId).delete());
+    await ctx.sync();
+    return list.length;
+  });
+}
+
+/* Decimal point → Romanian comma in the selected text (3.5% → 3,5%), thousands untouched. */
+async function raduuCommaDecimals() {
+  if (!raduuSupports("1.5")) throw new Error("PowerPoint-ul tău nu permite încă lucrul cu textul selectat (PowerPointApi 1.5).");
+  return PowerPoint.run(async (ctx) => {
+    const tr = ctx.presentation.getSelectedTextRange();
+    tr.load("text");
+    await ctx.sync();
+    if (!tr.text) throw new Error("Selectează mai întâi textul.");
+    const fixed = tr.text.replace(/(\d)\.(\d{1,2})(?!\d)/g, "$1,$2");
+    if (fixed !== tr.text) { tr.text = fixed; await ctx.sync(); }
+    return fixed !== tr.text;
+  });
+}
+
 /* ---------- library slides (built with ptc.py on ppr_template.pptx) ---------- */
 
 const RADUU_SLIDES = {
@@ -177,7 +308,8 @@ const RADUU_SLIDES = {
   rezumat: "Rezumat (coloane)", questions_aim: "Întrebări", questions_open: "Întrebări deschise",
   conclusions: "Concluzii (chevron)", narrative: "Narativ + cifră", stats: "Trei cifre",
   process: "Mecanism (pași)", phases: "Etape", tree: "Arbore", timeline: "Cronologie",
-  table: "Tabel", matrix: "Matrice", section: "Capitol (divider)", method: "Metodologie"
+  table: "Tabel", matrix: "Matrice", section: "Capitol (divider)", method: "Metodologie",
+  kit_elemente: "Kit: casete, marcaj, marcaje în text", kit_buline: "Kit: tabel cu buline"
 };
 
 async function raduuFetchBase64(url) {
@@ -429,18 +561,22 @@ async function raduuSetTitle(slideId, shapeId, accent, rest) {
 
 /* ---------- Claude ---------- */
 
-async function raduuAskClaude(system, user) {
+async function raduuAskClaude(system, user, maxTokens) {
   const c = raduuConfig();
-  if (!c.apiKey) throw new Error("Adaugă cheia API Claude în Setări.");
+  if (typeof RaduuVault === "undefined") throw new Error("Cheia API e disponibilă doar în panoul Raduu.");
+  const key = RaduuVault.key();
+  if (!key) throw new Error("Cheia API e blocată: deschide Setări și introdu PIN-ul.");
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
     headers: {
       "content-type": "application/json",
-      "x-api-key": c.apiKey,
+      "x-api-key": key,
       "anthropic-version": "2023-06-01",
       "anthropic-dangerous-direct-browser-access": "true"
     },
-    body: JSON.stringify({ model: c.model, max_tokens: 1500, system: system, messages: [{ role: "user", content: user }] })
+    body: JSON.stringify({ model: c.model, max_tokens: maxTokens || 1500, system: system, messages: [{ role: "user", content: user }] })
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error((data.error && data.error.message) || ("Eroare API " + res.status));

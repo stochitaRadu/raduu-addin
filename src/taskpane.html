@@ -2,83 +2,115 @@
 <html lang="ro">
 <head>
   <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://appsforoffice.microsoft.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.anthropic.com; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+  <meta name="referrer" content="no-referrer" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Raduu</title>
+  <link rel="stylesheet" href="taskpane.css" />
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <script src="../vendor/pdf-lib.min.js" integrity="sha384-weMABwrltA6jWR8DDe9Jp5blk+tZQh7ugpCsF3JwSA53WZM9/14PjS5LAJNHNjAI" crossorigin="anonymous"></script>
   <script src="shared.js"></script>
-  <style>
-    :root { --accent: #ED324F; --dark: #595959; --mid: #808080; --gray: #BFBFBF; --pale: #F2F2F2; }
-    * { box-sizing: border-box; }
-    body { font: 13px/1.45 "Aptos", -apple-system, "Segoe UI", sans-serif; margin: 0; color: #000; }
-    header { padding: 14px 14px 0; }
-    header h1 { font-size: 17px; margin: 0 0 10px; }
-    header h1 span { color: var(--accent); }
-    nav { display: flex; gap: 2px; border-bottom: 1px solid #000; padding: 0 14px; }
-    nav button { border: 0; background: none; padding: 6px 8px; font: inherit; cursor: pointer; color: var(--dark); border-bottom: 3px solid transparent; }
-    nav button.on { color: #000; font-weight: 700; border-bottom-color: var(--accent); }
-    main { padding: 14px; }
-    section { display: none; } section.on { display: block; }
-    .btn { display: block; width: 100%; text-align: left; padding: 8px 10px; margin: 0 0 8px; border: 1px solid var(--gray); background: #fff; border-radius: 4px; font: inherit; cursor: pointer; }
-    .btn:hover { border-color: #000; }
-    .btn b { display: block; }
-    .btn small { color: var(--mid); }
-    .primary { background: #000; color: #fff; border-color: #000; text-align: center; }
-    .row { display: flex; gap: 6px; } .row .btn { text-align: center; }
-    .card { border-left: 3px solid var(--accent); background: var(--pale); padding: 8px 10px; margin: 8px 0; }
-    .card.ok { border-left-color: #3E9B5B; }
-    .opt { border: 1px solid var(--gray); padding: 8px 10px; margin: 8px 0; border-radius: 4px; cursor: pointer; }
-    .opt:hover { border-color: #000; }
-    .opt .a { color: var(--accent); font-weight: 700; }
-    .muted { color: var(--mid); font-size: 12px; }
-    .err { color: var(--accent); }
-    ul { padding-left: 18px; margin: 6px 0; }
-    label { display: block; margin: 10px 0 3px; font-weight: 700; }
-    input, select, textarea { width: 100%; padding: 6px; border: 1px solid var(--gray); border-radius: 4px; font: inherit; }
-    textarea { height: 300px; font: 12px/1.4 Menlo, monospace; }
-    details { margin-top: 14px; } summary { cursor: pointer; font-weight: 700; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
-  </style>
+  <script src="vault.js"></script>
+  <script src="palette.js"></script>
+  <script src="pdf.js"></script>
+  <script src="zk.js"></script>
 </head>
 <body>
-  <header><h1><span>Raduu</span> · Public policy research</h1></header>
+  <header><h1><span>Raduu</span> · Public policy research</h1><button id="lock" type="button"></button></header>
   <nav>
     <button data-v="claude">Claude</button>
-    <button data-v="check">Verificare</button>
-    <button data-v="export">Export .md</button>
+    <button data-v="zk">ZK</button>
+    <button data-v="deck">Deck</button>
+    <button data-v="colors">Culori</button>
+    <button data-v="gallery">Galerie</button>
     <button data-v="settings">Setări</button>
   </nav>
   <main>
     <section id="v-claude">
-      <p class="muted">Lucrează pe slide-ul selectat. Claude folosește doar cifrele de pe slide și nu scrie cauzele în locul tău.</p>
-      <button class="btn" data-ai="title"><b>Titlu = ideea principală</b><small>3 variante în stilul tău (partea roșie + dovada); click pe una ca s-o aplici</small></button>
+      <p class="muted">Pe slide-ul selectat. Claude folosește doar cifrele de pe slide și nu scrie cauzele în locul tău.</p>
+      <button class="btn" data-ai="title"><b>Titlu = ideea principală</b><small>3 variante în stilul tău; click pe una ca s-o aplici</small></button>
       <button class="btn" data-ai="message"><b>Un singur mesaj?</b><small>Ce mesaj duce slide-ul și ce ar trebui tăiat</small></button>
-      <button class="btn" data-ai="directions"><b>Direcții de scriere</b><small>Întrebări pentru comentariu, nu text gata scris; le pune pe slide</small></button>
+      <button class="btn" data-ai="directions"><b>Direcții de scriere</b><small>Întrebări pentru comentariu, nu text gata scris</small></button>
+      <button class="btn" data-ai="proof"><b>Corectură</b><small>Greșeli de limbă, cifre și stil; doar propuneri, nu modifică nimic</small></button>
+      <button class="btn" data-ai="story"><b>Povestea din titluri</b><small>Citește doar titlurile, în ordine: spun ele toată povestea?</small></button>
       <div id="ai-out"></div>
     </section>
 
-    <section id="v-check">
+    <section id="v-zk">
+      <p class="muted">Puncte de discuție din Zettelkasten-ul tău pentru slide-ul selectat. Notițele stau doar pe acest Mac; la Claude pleacă numai cele bifate.</p>
+      <div id="zk-status" class="card"></div>
       <div class="row">
-        <button class="btn primary" id="check-slide">Verifică slide-ul</button>
-        <button class="btn" id="check-deck">Tot deck-ul</button>
+        <button class="btn" id="zk-import">Importă exportul Bear</button>
+        <button class="btn danger" id="zk-wipe">Șterge notițele locale</button>
       </div>
-      <p class="muted">Ghidaje, fonturi, text de umplutură, linii de pauză, „graficul arată”, punct zecimal, sursă, cifră în titlu.</p>
-      <div id="check-out"></div>
+      <input id="zk-files" class="hidden" type="file" multiple webkitdirectory accept=".md,.markdown,.txt" />
+      <label for="zk-extra">Cuvinte în plus pentru căutare (opțional)</label>
+      <input id="zk-extra" type="text" placeholder="ex. austeritate 2011, salarizare unitară" />
+      <button class="btn primary" id="zk-search">Caută notițe pentru slide</button>
+      <div id="zk-results"></div>
+      <div id="zk-out"></div>
     </section>
 
-    <section id="v-export">
+    <section id="v-deck">
+      <h2>Verificare</h2>
       <div class="row">
-        <button class="btn primary" id="md-make">Generează .md</button>
+        <button class="btn primary" id="check-slide">Slide-ul</button>
+        <button class="btn" id="check-deck">Tot deck-ul</button>
+      </div>
+      <div id="check-out"></div>
+      <h2>PDF din slide-urile selectate</h2>
+      <button class="btn" id="pdf-make">Exportă selecția în PDF</button>
+      <div id="pdf-out"></div>
+      <h2>Unelte</h2>
+      <button class="btn" id="viz-renum"><b>Renumerotează spațiile think-cell</b><small>Viz 1, 2, 3… în ordinea slide-urilor</small></button>
+      <button class="btn" id="comma"><b>Virgulă zecimală în textul selectat</b><small>3.5% → 3,5% (miile rămân neatinse)</small></button>
+      <button class="btn" id="clean-scan"><b>Curăță casetele de lucru</b><small>Arată ce s-ar șterge; ștergi doar după confirmare</small></button>
+      <div id="clean-out"></div>
+      <h2>Export .md</h2>
+      <div class="row">
+        <button class="btn primary" id="md-make">Generează</button>
         <button class="btn" id="md-copy">Copiază</button>
         <button class="btn" id="md-save">Descarcă</button>
       </div>
-      <p class="muted">Un rând pe element, slide cu slide. Scrie feedbackul în <i>italic</i>, ca la /powerpoint-think-cell.</p>
       <textarea id="md" spellcheck="false"></textarea>
     </section>
 
+    <section id="v-colors">
+      <p class="muted">Paletele schimbă culorile temei (accent 1–6), deci și slide-urile din bibliotecă și graficele think-cell care folosesc culorile temei.</p>
+      <label>Acum în deck</label>
+      <div id="pal-current" class="swatches"></div>
+      <label>Propunere</label>
+      <div id="pal-new" class="swatches" title="Click pentru altă paletă"></div>
+      <div id="pal-codes" class="codes"></div>
+      <div class="grid2">
+        <div><label for="pal-scheme">Schemă</label>
+          <select id="pal-scheme"><option value="">Aleatorie</option></select></div>
+        <div><label class="inline"><input id="pal-lock" type="checkbox" checked /> Păstrează roșul (accent 1)</label></div>
+      </div>
+      <button class="btn primary" id="pal-next">Altă paletă</button>
+      <div class="row">
+        <button class="btn" id="pal-apply-all">Aplică pe tot deck-ul</button>
+        <button class="btn" id="pal-apply-sel">Doar pe selecție</button>
+      </div>
+      <div class="row">
+        <button class="btn" id="pal-reset">Înapoi la șablon</button>
+        <button class="btn" id="pal-copy">Copiază codurile</button>
+      </div>
+      <label>Ultimele palete</label>
+      <div id="pal-history"></div>
+      <div id="pal-msg" class="muted"></div>
+    </section>
+
+    <section id="v-gallery">
+      <p class="muted">Click pe un slide ca să-l inserezi după cel curent.</p>
+      <div id="gallery" class="gallery"></div>
+    </section>
+
     <section id="v-settings">
-      <label for="s-key">Cheia API Claude</label>
-      <input id="s-key" type="password" placeholder="sk-ant-..." autocomplete="off" />
-      <p class="muted">Rămâne doar pe acest Mac, în spațiul de stocare al add-in-ului din PowerPoint. Apelurile se plătesc din creditul API.</p>
+      <h2>Cheia API Claude</h2>
+      <div id="vault"></div>
+      <p class="muted">Cheia e păstrată doar criptată (AES-GCM) cu PIN-ul tău, pe acest Mac; decriptată stă numai în memorie și se blochează singură după 30 de minute. Folosește o cheie separată, „Raduu”, cu limită lunară mică din Claude Console.</p>
+      <h2>Preferințe</h2>
       <label for="s-model">Model</label>
       <select id="s-model">
         <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (recomandat)</option>
@@ -92,9 +124,9 @@
       </select>
       <details>
         <summary>Ghidaje și culori (puncte)</summary>
-        <div class="grid" id="s-geo"></div>
+        <div class="grid2" id="s-geo"></div>
       </details>
-      <div class="row" style="margin-top:14px">
+      <div class="row" style="margin-top:12px">
         <button class="btn primary" id="s-save">Salvează</button>
         <button class="btn" id="s-reset">Valori din șablon</button>
       </div>

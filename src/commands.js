@@ -35,6 +35,10 @@ const RADUU_COMMANDS = {
   underline: () => raduuToggleUnderline(),
   markup: async () => { const n = await raduuApplyMarkup(); return n ? "" : "Nu am găsit ==roșu==, __subliniat__ sau **bold** pe slide."; },
   direction: () => raduuInsertDirection(),
+  callout: () => raduuInsertCallout("accent"),
+  calloutMethod: () => raduuInsertCallout("method"),
+  marker: () => raduuInsertMarker(),
+  dots: () => raduuInsertDots(),
   source: async () => { await raduuInsertSource(); return ""; }
 };
 Object.keys(RADUU_SLIDES).forEach((k) => { RADUU_COMMANDS["slide_" + k] = () => raduuInsertSlide(k); });
